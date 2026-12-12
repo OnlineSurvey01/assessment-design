@@ -813,7 +813,7 @@ function lockSurveyForTabSwitch(){
    Google Sheet, in addition to the local autosave. Leave it blank
    ('') to disable this and rely on local storage only.
 ===================================================================== */
-const GOOGLE_SHEET_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbwGUzeSOm_SmUmWTeYS-QhEA_s3WkkL61ke4SEkIZzIIq2EHzKHcf-hOHazDe6u6baZ/exec';
+const GOOGLE_SHEET_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbweiil9VBAS0cFZ6ivMYJYVLnhqAhv6TXvPnPtNuCOBx9dga7_N-8AgYs2nQpy64rqf/exec';
 function syncToGoogleSheet(){
   if(!GOOGLE_SHEET_WEBAPP_URL || !currentParticipantEmail) return;
   if(typeof reviewOnly !== 'undefined' && reviewOnly) return;
