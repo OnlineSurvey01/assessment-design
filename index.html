@@ -2399,7 +2399,9 @@ window.beginStage3Part2 = function(){
     flag.textContent = 'Please complete the practice report first: choose an answer, enter your confidence and click “Check my practice report”.';
     flag.style.display = 'block'; return;
   }
-  showStagePage('stage3', STAGE3_OPEN.length + 1);
+  const act = layoutStage3PartB();
+  if(!act.length){ stopTimer(); finishStage3(); return; }
+  showStagePage('stage3', STAGE3_OPEN.length + 1 + act[0]);
   startStage3PartB();
 };
 
@@ -2445,9 +2447,9 @@ function renderStage3(){
     <div class="instructions">
       <b>Part 2: Confidence</b>
       <ul style="margin:8px 0 8px 18px;padding:0;">
-        <li>You will now see all ${nB} questions from the test again, with your answers. Your answers are final and can no longer be changed.</li>
+        <li>You will now see again each question that you answered, either in the test or in Part 1, with your answer (<b><span id="s3bN">${nB} questions</span></b>). Your answers are final and can no longer be changed. Questions left unanswered both in the test and in Part 1 are not included.</li>
         <li>For each question, tell us how sure you are that your answer is correct, from 0 to 100 percent.</li>
-        <li>You have <b>4 minutes in total</b> for all ${nB} questions. The red timer at the top right shows the time left; it starts when you click &ldquo;Begin Part 2&rdquo;. When time runs out, this task is submitted automatically.</li>
+        <li>You have <b>4 minutes in total</b> for all of these questions. The red timer at the top right shows the time left; it starts when you click &ldquo;Begin Part 2&rdquo;. When time runs out, this task is submitted automatically.</li>
       </ul>
       <b>How the confidence answer is paid (up to Rs. ${STAGE3_WIN_AMOUNT}).</b> At the end, the computer picks <b>one question at random</b> and a robot whose accuracy is a random number from 0 to 100 percent.
       <ul style="margin:8px 0 8px 18px;padding:0;">
@@ -2487,13 +2489,14 @@ function renderStage3(){
       return `<label class="${isChosen?'checked':''}" style="cursor:default;${isChosen?'':'opacity:.55;'}"><input type="radio" name="${q.id}_s3b" value="${oi}" ${isChosen?'checked':''} disabled><span>${letters[oi]}. ${o}</span></label>`;
     }).join('');
     const cardAttr = open ? `data-logqid="${qid}" data-s3b="${q.id}"` : `data-qid="${qid}" data-answered="${st.chosen}"`;
-    const prevBtn = j>0 ? `<button type="button" class="secondary" onclick="showStagePage('stage3',${idx-1})">&larr; Previous</button>` : `<span></span>`;
-    const nextBtn = j<nB-1 ? `<button type="button" onclick="stage3BNext(${j})">Next &rarr;</button>` : `<button type="button" onclick="finishStage3()">Submit</button>`;
+    // Buttons and numbering are set by layoutStage3PartB(), since only questions with an answer are shown.
+    const prevBtn = `<button type="button" class="secondary s3b-prev" onclick="stage3BGo(${j},-1)">&larr; Previous</button>`;
+    const nextBtn = `<button type="button" class="s3b-next" onclick="stage3BNext(${j})">Next &rarr;</button><button type="button" class="s3b-submit" onclick="finishStage3()">Submit</button>`;
     return `<div class="qpage" data-stage="stage3" data-page="${idx}">
       <h2 class="part-title">${q.part}</h2>
-      <p class="qcounter">Part 2 &middot; Question ${j+1} of ${nB}</p>
+      <p class="qcounter">Part 2 &middot; Question <span class="s3b-pos">${j+1}</span> of <span class="s3b-tot">${nB}</span></p>
       <div class="card" ${cardAttr}>
-        <div class="qtext"><span class="qnum">Q${j+1}</span>${q.html?q.html:q.text}</div>
+        <div class="qtext"><span class="qnum s3b-qnum">Q${j+1}</span>${q.html?q.html:q.text}</div>
         <div class="footnote s3b-note" style="margin:0 0 8px;">${open ? '' : 'This is your answer from the assessment test. It cannot be changed.'}</div>
         <div class="opts">${optsHtml}</div>
       </div>
@@ -2502,7 +2505,7 @@ function renderStage3(){
         <input type="number" id="s3conf_${q.id}" min="0" max="100" step="1" style="width:110px;display:inline-block;"> %
       </div>
       <div class="flag" id="s3bflag_${j}" style="display:none;"></div>
-      <div class="pagernav">${prevBtn}${nextBtn}</div>
+      <div class="pagernav"><span>${prevBtn}</span><span>${nextBtn}</span></div>
     </div>`;
   }).join('');
   document.getElementById('stage3Container').innerHTML = partA + confIntro + partB;
@@ -2529,7 +2532,38 @@ function paintStage3PartB(){
       ? '<span style="color:var(--warn);">You did not answer this question in time, so it counts as unanswered.</span>'
       : 'This is your answer from Part 1. It cannot be changed.';
   });
+  layoutStage3PartB();
 }
+// Part 2 asks for confidence only on questions with an answer: answered in the penalty test, or answered in Part 1.
+// Questions left unanswered in both are not shown (their confidence is recorded as null, confidenceAsked: false).
+function stage3BActive(){
+  return STAGE3_LIST.map((q,j)=>({q,j}))
+    .filter(({q}) => stage2StatusFor(q).status === 'answered' || stage3AAnswer(q) !== null)
+    .map(o=>o.j);
+}
+function layoutStage3PartB(){
+  const act = stage3BActive(), nA = STAGE3_OPEN.length;
+  STAGE3_LIST.forEach((q,j)=>{
+    const page = document.querySelector(`.qpage[data-stage="stage3"][data-page="${nA+1+j}"]`);
+    if(!page) return;
+    const k = act.indexOf(j);
+    if(k < 0) return;
+    page.querySelector('.s3b-pos').textContent = k+1;
+    page.querySelector('.s3b-tot').textContent = act.length;
+    page.querySelector('.s3b-qnum').textContent = 'Q' + (k+1);
+    page.querySelector('.s3b-prev').style.visibility = k > 0 ? 'visible' : 'hidden';
+    page.querySelector('.s3b-next').style.display = k < act.length-1 ? '' : 'none';
+    page.querySelector('.s3b-submit').style.display = k === act.length-1 ? '' : 'none';
+  });
+  const n = document.getElementById('s3bN');
+  if(n) n.textContent = act.length + (act.length === 1 ? ' question' : ' questions');
+  return act;
+}
+window.stage3BGo = function(j, dir){
+  const act = stage3BActive(), k = act.indexOf(j);
+  const target = act[k + dir];
+  if(target !== undefined) showStagePage('stage3', STAGE3_OPEN.length + 1 + target);
+};
 function startReattemptTimer(i, sec){
   const live = stage3Live(); const q = STAGE3_OPEN[i];
   live.reattempt[q.id] = live.reattempt[q.id] || { startedAt: new Date().toISOString() };
@@ -2546,7 +2580,12 @@ function stage3AdvanceFromA(i, timedOut){
   r.seconds = r.startedAt ? Math.round((Date.parse(r.endedAt) - Date.parse(r.startedAt))/100)/10 : null;
   stage3Live().reattempt[q.id] = r;
   if(i + 1 < STAGE3_OPEN.length){ showStagePage('stage3', i+1); startReattemptTimer(i+1); }
-  else { stopTimer(); paintStage3PartB(); showStagePage('stage3', STAGE3_OPEN.length); }
+  else {
+    stopTimer(); paintStage3PartB();
+    // No question has an answer (none answered in the test or in Part 1): there is nothing to rate, so Part 2 is skipped.
+    if(!stage3BActive().length){ finishStage3(); return; }
+    showStagePage('stage3', STAGE3_OPEN.length);
+  }
 }
 function stage3ATimeUp(i){ stage3AdvanceFromA(i, true); }
 // (read-only hooks used for testing)
@@ -2569,11 +2608,12 @@ window.stage3BNext = function(j){
   const flag = document.getElementById('s3bflag_'+j);
   if(msg){ flag.textContent = msg; flag.style.display = 'block'; return; }
   flag.style.display = 'none';
-  showStagePage('stage3', STAGE3_OPEN.length + j + 2);
+  stage3BGo(j, 1);
 };
 window.finishStage3 = function(auto){
+  const activeB = stage3BActive();
   if(!auto){
-    for(let j=0;j<STAGE3_LIST.length;j++){
+    for(const j of activeB){
       const msg = stage3ConfProblem(j);
       if(msg){
         showStagePage('stage3', STAGE3_OPEN.length + 1 + j);
@@ -2593,19 +2633,20 @@ window.finishStage3 = function(auto){
     const isCorrect = chosen !== null && chosen === q.ans;
     const isPaid = q.id === R.stage3PaidQuestion;
     // Confidence is collected for every question; only the randomly picked one is paid.
-    const el = document.getElementById('s3conf_'+q.id);
+    const asked = activeB.indexOf(STAGE3_LIST.indexOf(q)) !== -1;
+    const el = asked ? document.getElementById('s3conf_'+q.id) : null;
     const raw = el ? el.value.trim() : ''; const v = Number(raw);
     const confidence = (raw === '' || !Number.isFinite(v) || v < 0 || v > 100) ? null : v;
     let newAnswerPay = 0;
     if(st.status !== 'answered'){ newAnswered++; if(isCorrect){ newCorrect++; newAnswerPay = STAGE3_NEW_ANSWER_PAY; } }
     items[q.id] = { stage2Status: st.status, chosen: chosen, correct: q.ans, isCorrect: isCorrect,
-                    randomlyChosenForConfidence: isPaid, confidence: confidence, newAnswerPayout: newAnswerPay,
+                    randomlyChosenForConfidence: isPaid, confidenceAsked: asked, confidence: confidence, newAnswerPayout: newAnswerPay,
                     reattemptSeconds: re ? (re.seconds != null ? re.seconds : null) : null,
                     reattemptTimedOut: re ? !!re.timedOut : null };
     if(isPaid){
       if(chosen === null || confidence === null){
         // Left incomplete when the timer ran out: earns Rs. 0, no robot draw.
-        paid = { question: q.id, incomplete: true, confidence: confidence, ownCorrect: isCorrect,
+        paid = { question: q.id, incomplete: true, notAsked: !asked, confidence: confidence, ownCorrect: isCorrect,
                  robotAccuracy: null, robotAnswered: null, robotDraw: null, won: false };
       } else {
         const robotAccuracy = Math.round(Math.random()*10000)/100;    // uniform on [0,100], 2 d.p.
@@ -2622,8 +2663,9 @@ window.finishStage3 = function(auto){
   STAGE2_QUESTIONS.forEach(q=>{ if(items[q.id]) itemsById[q.id] = items[q.id]; });
   answers.stage3 = {
     paidQuestion: R.stage3PaidQuestion,
-    paidQuestionPosition: STAGE3_LIST.findIndex(q=>q.id===R.stage3PaidQuestion)+1,
+    paidQuestionPosition: activeB.map(j=>STAGE3_LIST[j].id).indexOf(R.stage3PaidQuestion)+1,
     shownQuestions: STAGE3_LIST.map(q=>q.id),
+    confidenceQuestions: activeB.map(j=>STAGE3_LIST[j].id),
     items: itemsById,
     newlyAnsweredCount: newAnswered,
     newlyAnsweredCorrect: newCorrect,
@@ -3097,8 +3139,9 @@ function computeEarnings(){
   breakdown.push({
     section: `Block ${BL_PEN} · Review Task: Robot Rule`,
     calc: !ct ? 'The review task was not completed.'
+      : ct.notAsked ? 'The randomly chosen question was not answered in the assessment test or in Part 1, so no confidence was asked for it and it earns Rs. 0.'
       : ct.incomplete ? 'The randomly chosen question was left without an answer or a confidence when time ran out, so it earns Rs. 0.'
-      : `Question ${s3.paidQuestionPosition} of ${(s3.shownQuestions||[]).length} in this task was picked at random. For it, you stated a confidence of ${ct.confidence}%. The robot\u2019s accuracy was ${ct.robotAccuracy}%, so ${ct.robotAnswered
+      : `Question ${s3.paidQuestionPosition} of ${(s3.confidenceQuestions||s3.shownQuestions||[]).length} in Part 2 of this task was picked at random. For it, you stated a confidence of ${ct.confidence}%. The robot\u2019s accuracy was ${ct.robotAccuracy}%, so ${ct.robotAnswered
           ? `the robot answered for you (random draw ${ct.robotDraw} out of 100, needed to be below ${ct.robotAccuracy} to win)`
           : `your own answer counted, and it was ${ct.ownCorrect ? 'correct' : 'not correct'}`}. You ${ct.won ? `won Rs. ${STAGE3_WIN_AMOUNT}` : 'won nothing'}.`,
     amount: s3ConfPay
