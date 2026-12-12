@@ -431,6 +431,23 @@ if(window.__PHONE_BLOCKED){
     </div>
   </div>
 </div>
+<div class="tab-overlay" id="submitConfirmOverlay">
+  <div class="box" style="border-top-color:var(--accent);">
+    <h2 style="color:var(--accent);">Submit this test?</h2>
+    <p>Do you want to submit this test now? Once you submit, you cannot go back to it or change your answers.</p>
+    <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+      <button class="secondary" onclick="submitConfirmNo()">No, go back to the test</button>
+      <button onclick="submitConfirmYes()">Yes, submit</button>
+    </div>
+  </div>
+</div>
+<div class="tab-overlay" id="timeUpOverlay">
+  <div class="box">
+    <h2>Time is up</h2>
+    <p>The time for this test has run out. Your answers have been submitted as they are. Please click Continue to proceed to the next stage.</p>
+    <button onclick="dismissTimeUp()">Continue</button>
+  </div>
+</div>
 <div class="tab-overlay" id="resumeLimitOverlay">
   <div class="box">
     <h2>Survey Closed</h2>
@@ -1739,6 +1756,44 @@ window.finishBackground = function(){
 };
 
 
+/* ---- SUBMITTING AN ASSESSMENT TEST ----
+   Clicking Submit in either test asks "Submit this test?" (Yes / No). Choosing No returns to the test with the
+   timer still running; each No is counted in answers.stageN.submitPromptsDeclined.
+   If the timer runs out, the answers are submitted as they are and a "Time is up" message asks the participant
+   to continue to the next stage (answers.stageN.timeUpMessageShown / timeUpContinuedAt). */
+let pendingSubmitStage = null;
+const submitPromptsDeclined = { stage1: 0, stage2: 0 };
+function askSubmitTest(stage){
+  if(surveyLocked) return;
+  pendingSubmitStage = stage;
+  document.getElementById('submitConfirmOverlay').style.display = 'flex';
+}
+window.askSubmitStage1 = function(){ askSubmitTest('stage1'); };
+window.askSubmitStage2 = function(){ askSubmitTest('stage2'); };
+function hideSubmitConfirm(){ document.getElementById('submitConfirmOverlay').style.display = 'none'; pendingSubmitStage = null; }
+window.submitConfirmNo = function(){
+  if(pendingSubmitStage) submitPromptsDeclined[pendingSubmitStage]++;
+  hideSubmitConfirm();
+};
+window.submitConfirmYes = function(){
+  const st = pendingSubmitStage; hideSubmitConfirm();
+  if(st === 'stage1') window.finishStage1();
+  else if(st === 'stage2') window.finishStage2();
+};
+let timeUpStage = null;
+function showTimeUp(stage){
+  hideSubmitConfirm();
+  timeUpStage = stage;
+  if(answers[stage]) answers[stage].timeUpMessageShown = new Date().toISOString();
+  document.getElementById('timeUpOverlay').style.display = 'flex';
+}
+window.dismissTimeUp = function(){
+  document.getElementById('timeUpOverlay').style.display = 'none';
+  if(timeUpStage && answers[timeUpStage]) answers[timeUpStage].timeUpContinuedAt = new Date().toISOString();
+  timeUpStage = null;
+  if (typeof saveProgressSnapshot === 'function') saveProgressSnapshot();
+};
+
 let startStage1Fn = null;   // set once the main flow exists; goes to the first main-flow screen (Task A)
 function buildMainFlowAndGo(jumpToIndex, resumeDraft){
 if(mainFlowBuilt){
@@ -2084,18 +2139,21 @@ addSection(sidx, `
     This test contains 10 multiple-choice questions. For each question, select the single best answer by choosing any one of the four options A, B, C, or D.
     <br><b>Scoring rule:</b> Correct answer = <b>${ptsStr(RULE.correct)}</b> ${ptWord(RULE.correct)}. Incorrect answer = <b>0</b> points.
     <br>Each question appears on its own page; use the Next button to move through them.
-    <br><b>Time allowed: 20 minutes.</b> The red timer at the top right of the screen counts down from 20:00. When time runs out, the test closes automatically and your answers are submitted as they are.
+    <br><b>Time allowed: 20 minutes.</b> The red timer at the top right of the screen counts down from 20:00. When time runs out, the test closes automatically, your answers are submitted as they are, and you move on to the next stage.
     <br><b>Calculator, paper and pen:</b> You may use the on-screen calculator (the &ldquo;Open Calculator&rdquo; button at the bottom right; it is not available on verbal questions) and a paper and pen if needed. Your screen is kept on while the survey is open, so it will not lock while you work on paper. <b style="color:#c62828;">Do not switch to another tab or window, take screenshots or copy/paste any text out of the survey.</b> Taking screenshots, copying text or leaving the survey page repeatedly closes your survey.
   </div>
-  ${renderPagedMCQ('stage1', orderedQuestions(STAGE1_QUESTIONS, R.orderStage1), {allowSkip:false}, 'finishStage1', 'Submit')}
+  ${renderPagedMCQ('stage1', orderedQuestions(STAGE1_QUESTIONS, R.orderStage1), {allowSkip:false}, 'askSubmitStage1', 'Submit')}
 `);
 const SEC_STAGE1 = sidx; sidx++;
 function beginStage1(sec){ startTimer(sec!=null ? sec : 20*60, null, ()=>{ finishStage1(true); }); qlogStart('stage1'); }
+let stage1Finished = false;
 window.finishStage1 = function(auto){
+  if(stage1Finished) return; stage1Finished = true;
   stopTimer(); qlogStop('stage1', auto ? 'timeout' : 'submit');
   const {result} = collectMCQ(STAGE1_QUESTIONS);
-  answers.stage1 = { responses: result, autoSubmitted: !!auto };
+  answers.stage1 = { responses: result, autoSubmitted: !!auto, submitPromptsDeclined: submitPromptsDeclined.stage1 };
   goTo(SEC_STAGE1+1);
+  if(auto) showTimeUp('stage1');
 };
 
 // ---------- SECTION 2 (cont.): BELIEFS ABOUT STAGE 1 PERFORMANCE ----------
@@ -2224,18 +2282,21 @@ addSection(sidx, `
   <div class="instructions">
     <b>Scoring rule:</b> Correct answer = <b>${ptsStr(RULE.correct)}</b> ${ptWord(RULE.correct)}. Wrong answer = <b>${ptsStr(RULE.wrong)}</b> ${ptWord(RULE.wrong)}. Skipped = <b>0</b> points.
     <br>Each of the 10 questions appears on a separate page. For each question, either choose one of the four options (A, B, C or D) or tick the Skip box. You can go back to any question at any time and change your answer. If you leave a question without choosing an option or ticking Skip, it will be counted as a Skip at the end.
-    <br><b>Time allowed: 20 minutes.</b> The red timer at the top right of the screen counts down from 20:00. When time runs out, the test closes automatically and your answers are submitted as they are.
+    <br><b>Time allowed: 20 minutes.</b> The red timer at the top right of the screen counts down from 20:00. When time runs out, the test closes automatically, your answers are submitted as they are, and you move on to the next stage.
     <br><b>Calculator, paper and pen:</b> You may use the on-screen calculator (the &ldquo;Open Calculator&rdquo; button at the bottom right; it is not available on verbal questions) and a paper and pen if needed. Your screen is kept on while the survey is open, so it will not lock while you work on paper. <b style="color:#c62828;">Do not switch to another tab or window, take screenshots or copy/paste any text out of the survey.</b> Taking screenshots, copying text or leaving the survey page repeatedly closes your survey.
   </div>
-  ${renderPagedMCQ('stage2', orderedQuestions(STAGE2_QUESTIONS, R.orderStage2), {allowSkip:true}, 'finishStage2', 'Submit')}
+  ${renderPagedMCQ('stage2', orderedQuestions(STAGE2_QUESTIONS, R.orderStage2), {allowSkip:true}, 'askSubmitStage2', 'Submit')}
 `);
 const SEC_STAGE2 = sidx; sidx++;
 function beginStage2(sec){ startTimer(sec!=null ? sec : 20*60, null, ()=>finishStage2(true)); qlogStart('stage2'); }
+let stage2Finished = false;
 window.finishStage2 = function(auto){
+  if(stage2Finished) return; stage2Finished = true;
   stopTimer(); qlogStop('stage2', auto ? 'timeout' : 'submit');
   const {result} = collectMCQ(STAGE2_QUESTIONS);
-  answers.stage2 = { responses: result, autoSubmitted: !!auto };
+  answers.stage2 = { responses: result, autoSubmitted: !!auto, submitPromptsDeclined: submitPromptsDeclined.stage2 };
   goTo(SEC_STAGE2+1);
+  if(auto) showTimeUp('stage2');
 };
 
 // ---------- BLOCK 3 (cont.): CONFIDENCE TASK — confidence on every question; robot rule on ONE randomly chosen question ----------
